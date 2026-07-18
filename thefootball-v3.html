@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The League</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Teko:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background:#0B0E14; color:#E8ECF1; font-family:'Inter', sans-serif; padding-bottom:60px; }
+  .display { font-family:'Teko', sans-serif; letter-spacing:0.01em; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input[type=number] { -moz-appearance:textfield; }
+  .scoreInput:focus { outline:none; border-color:#C8FF4D !important; box-shadow:0 0 0 3px rgba(200,255,77,0.15); }
+  .tabBtn { transition: all 0.15s ease; cursor:pointer; }
+  ::-webkit-scrollbar { height:6px; }
+  ::-webkit-scrollbar-thumb { background:#2A3142; border-radius:4px; }
+  .wrap { max-width:760px; margin:0 auto; padding:0 20px; }
+  button { font-family:inherit; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/9.23.0/firebase-app-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/9.23.0/firebase-database-compat.min.js"></script>
+</head>
+<body>
+
+<div class="wrap" style="padding-top:32px; padding-bottom:20px;">
+  <div style="font-size:11px; letter-spacing:0.18em; color:#6B7280; font-weight:600; margin-bottom:8px;">
+    20 PLAYERS · 8 MATCHDAYS · 80 FIXTURES
+  </div>
+  <div class="display" style="font-size:44px; font-weight:700; line-height:1; display:flex; align-items:baseline; gap:10px;">
+    <span>THE</span><span style="color:#C8FF4D;">LEAGUE</span>
+  </div>
+  <div style="margin-top:14px; display:flex; align-items:center; gap:12px;">
+    <div style="flex:1; height:4px; background:#1A2030; border-radius:2px; overflow:hidden;">
+      <div id="progressBar" style="width:0%; height:100%; background:#C8FF4D; transition:width 0.3s ease;"></div>
+    </div>
+    <span id="progressLabel" style="font-size:12px; color:#6B7280; font-weight:600; white-space:nowrap;">0/80 played</span>
+  </div>
+</div>
+
+<div class="wrap">
+  <div style="display:flex; gap:8px; background:#131826; padding:4px; border-radius:10px; margin-bottom:20px;">
+    <button id="tabStandings" class="tabBtn" style="flex:1; padding:10px; border-radius:7px; border:none; background:#C8FF4D; color:#0B0E14; font-weight:700; font-size:13px; letter-spacing:0.03em; text-transform:uppercase;">Standings</button>
+    <button id="tabFixtures" class="tabBtn" style="flex:1; padding:10px; border-radius:7px; border:none; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; letter-spacing:0.03em; text-transform:uppercase;">Fixtures</button>
+    <button id="tabPlayoffs" class="tabBtn" style="flex:1; padding:10px; border-radius:7px; border:none; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; letter-spacing:0.03em; text-transform:uppercase;">Playoffs</button>
+    <button id="tabStage2" class="tabBtn" style="flex:1; padding:10px; border-radius:7px; border:none; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; letter-spacing:0.03em; text-transform:uppercase;">Stage 2</button>
+    <button id="tabKnockouts" class="tabBtn" style="flex:1; padding:10px; border-radius:7px; border:none; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; letter-spacing:0.03em; text-transform:uppercase;">Knockouts</button>
+  </div>
+
+  <div id="lockBar" style="display:flex; justify-content:flex-end; margin-bottom:12px;">
+    <button id="lockBtn" style="background:#131826; border:1px solid #1E2433; color:#9CA3AF; font-size:12px; font-weight:700; padding:8px 14px; border-radius:8px; cursor:pointer; display:flex; align-items:center; gap:6px;">
+      🔒 <span id="lockLabel">View only — tap to unlock editing</span>
+    </button>
+  </div>
+
+  <div id="standingsView"></div>
+  <div id="fixturesView" style="display:none;"></div>
+  <div id="playoffsView" style="display:none;"></div>
+  <div id="stage2View" style="display:none;"></div>
+  <div id="knockoutsView" style="display:none;"></div>
+</div>
+
+<div class="wrap" style="margin-top:40px; display:flex; justify-content:space-between; align-items:center;">
+  <span id="saveLabel" style="font-size:11px; color:#4B5563;">Scores sync live to everyone viewing this site</span>
+  <button id="restoreBtn" style="display:none; background:none; border:none; color:#4DFFB0; font-size:11px; cursor:pointer; text-decoration:underline; margin-right:14px;">Restore lost Stage 1 results</button>
+  <button id="resetBtn" style="background:none; border:none; color:#4B5563; font-size:11px; cursor:pointer; text-decoration:underline;">Reset season</button>
+</div>
+
+<div id="pinModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; align-items:center; justify-content:center; padding:20px;">
+  <div style="background:#131826; border:1px solid #2A3142; border-radius:14px; padding:24px; width:100%; max-width:300px; text-align:center;">
+    <div style="font-size:28px; margin-bottom:8px;">🔒</div>
+    <div style="font-size:15px; font-weight:700; color:#E8ECF1; margin-bottom:4px;">Enter password to unlock editing</div>
+    <div id="pinError" style="font-size:12px; color:#FF6B4D; height:16px; margin-bottom:8px;"></div>
+    <input id="pinInput" type="password" placeholder="Password"
+      style="width:100%; text-align:center; font-size:18px; letter-spacing:2px; padding:10px; border-radius:8px; border:1px solid #2A3142; background:#0B0E14; color:#E8ECF1; margin-bottom:14px;">
+    <div style="display:flex; gap:8px;">
+      <button id="pinCancel" style="flex:1; padding:10px; border-radius:8px; border:1px solid #2A3142; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; cursor:pointer;">Cancel</button>
+      <button id="pinSubmit" style="flex:1; padding:10px; border-radius:8px; border:none; background:#C8FF4D; color:#0B0E14; font-weight:700; font-size:13px; cursor:pointer;">Unlock</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirmModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; align-items:center; justify-content:center; padding:20px;">
+  <div style="background:#131826; border:1px solid #2A3142; border-radius:14px; padding:24px; width:100%; max-width:300px; text-align:center;">
+    <div style="font-size:28px; margin-bottom:8px;">⚠️</div>
+    <div style="font-size:14px; font-weight:600; color:#E8ECF1; margin-bottom:18px;">Clear every score for the whole season? This can't be undone.</div>
+    <div style="display:flex; gap:8px;">
+      <button id="confirmCancel" style="flex:1; padding:10px; border-radius:8px; border:1px solid #2A3142; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; cursor:pointer;">Cancel</button>
+      <button id="confirmYes" style="flex:1; padding:10px; border-radius:8px; border:none; background:#FF6B4D; color:#0B0E14; font-weight:700; font-size:13px; cursor:pointer;">Reset</button>
+    </div>
+  </div>
+</div>
+
+<div id="restoreModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; align-items:center; justify-content:center; padding:20px;">
+  <div style="background:#131826; border:1px solid #2A3142; border-radius:14px; padding:24px; width:100%; max-width:320px; text-align:center;">
+    <div style="font-size:28px; margin-bottom:8px;">🩹</div>
+    <div style="font-size:14px; font-weight:600; color:#E8ECF1; margin-bottom:8px;">Restore 59 recovered Stage 1 matches?</div>
+    <div style="font-size:12px; color:#6B7280; margin-bottom:18px;">This won't overwrite any scores you've already re-entered — it only fills in blanks.</div>
+    <div style="display:flex; gap:8px;">
+      <button id="restoreCancel" style="flex:1; padding:10px; border-radius:8px; border:1px solid #2A3142; background:transparent; color:#9CA3AF; font-weight:700; font-size:13px; cursor:pointer;">Cancel</button>
+      <button id="restoreYes" style="flex:1; padding:10px; border-radius:8px; border:none; background:#4DFFB0; color:#0B0E14; font-weight:700; font-size:13px; cursor:pointer;">Restore</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- Data ----------
+const FIXTURES = {
+  1: [["99MUIZZ","Ore"],["Abefe","Tiki pro"],["Bamidele22","Olakunle"],["CallMeDflash29","Psamy"],["Cilohahtam4","Deji"],["Cogitoegosum","Barcelona FC"],["Davisco","Oxrenown"],["Denis","Gbadegesh"],["Frimpong","OsE"],["Legendaryguy","Haram baller"]],
+  2: [["99MUIZZ","Psamy"],["Abefe","OsE"],["Bamidele22","Denis"],["CallMeDflash29","Haram baller"],["Cilohahtam4","Oxrenown"],["Cogitoegosum","Olakunle"],["Davisco","Frimpong"],["Deji","Barcelona FC"],["Gbadegesh","Tiki pro"],["Legendaryguy","Ore"]],
+  3: [["99MUIZZ","Frimpong"],["Abefe","Davisco"],["Bamidele22","OsE"],["CallMeDflash29","Tiki pro"],["Cilohahtam4","Barcelona FC"],["Cogitoegosum","Oxrenown"],["Deji","Haram baller"],["Denis","Ore"],["Gbadegesh","Legendaryguy"],["Olakunle","Psamy"]],
+  4: [["99MUIZZ","Tiki pro"],["Abefe","Psamy"],["Bamidele22","CallMeDflash29"],["Cilohahtam4","Davisco"],["Cogitoegosum","Gbadegesh"],["Deji","Ore"],["Denis","Barcelona FC"],["Frimpong","Haram baller"],["Legendaryguy","Olakunle"],["OsE","Oxrenown"]],
+  5: [["99MUIZZ","Deji"],["Abefe","Haram baller"],["Bamidele22","Oxrenown"],["CallMeDflash29","Barcelona FC"],["Cilohahtam4","OsE"],["Cogitoegosum","Legendaryguy"],["Davisco","Gbadegesh"],["Denis","Psamy"],["Frimpong","Ore"],["Olakunle","Tiki pro"]],
+  6: [["99MUIZZ","Cogitoegosum"],["Abefe","Ore"],["Bamidele22","Tiki pro"],["CallMeDflash29","Olakunle"],["Cilohahtam4","Gbadegesh"],["Davisco","Deji"],["Denis","Oxrenown"],["Frimpong","Legendaryguy"],["OsE","Psamy"],["Haram baller","Barcelona FC"]],
+  7: [["99MUIZZ","Cilohahtam4"],["Abefe","Oxrenown"],["Bamidele22","Ore"],["CallMeDflash29","Cogitoegosum"],["Davisco","Legendaryguy"],["Deji","OsE"],["Denis","Tiki pro"],["Frimpong","Olakunle"],["Gbadegesh","Haram baller"],["Psamy","Barcelona FC"]],
+  8: [["99MUIZZ","Bamidele22"],["Abefe","Cogitoegosum"],["CallMeDflash29","Gbadegesh"],["Cilohahtam4","Ore"],["Davisco","OsE"],["Deji","Frimpong"],["Denis","Legendaryguy"],["Olakunle","Haram baller"],["Oxrenown","Psamy"],["Barcelona FC","Tiki pro"]],
+};
+const MATCHDAYS = [1,2,3,4,5,6,7,8];
+const TEAMS = ["Abefe","Tiki pro","Ore","Haram baller","Oxrenown","Cogitoegosum","OsE","Psamy","Davisco","Bamidele22","Denis","99MUIZZ","CallMeDflash29","Olakunle","Barcelona FC","Gbadegesh","Legendaryguy","Frimpong","Deji","Cilohahtam4"];
+const PLAYOFF_TIES = [
+  ["Davisco","Frimpong"],
+  ["Cogitoegosum","Cilohahtam4"],
+  ["Gbadegesh","Denis"],
+  ["Legendaryguy","OsE"]
+];
+
+const STAGE2_TEAMS = ["Tiki pro","99MUIZZ","Deji","Cogitoegosum","Abefe","CallMeDflash29","Psamy","Haram baller","Davisco","Denis","Bamidele22","Legendaryguy"];
+const STAGE2_FIXTURES = {
+  1: [["Tiki pro","Cogitoegosum"],["99MUIZZ","Deji"],["Abefe","CallMeDflash29"],["Psamy","Haram baller"],["Davisco","Denis"],["Bamidele22","Legendaryguy"]],
+  2: [["Tiki pro","Bamidele22"],["99MUIZZ","Cogitoegosum"],["Deji","Abefe"],["CallMeDflash29","Psamy"],["Haram baller","Davisco"],["Denis","Legendaryguy"]],
+  3: [["Tiki pro","99MUIZZ"],["Deji","Cogitoegosum"],["Abefe","Haram baller"],["CallMeDflash29","Legendaryguy"],["Psamy","Davisco"],["Bamidele22","Denis"]],
+  4: [["Tiki pro","Deji"],["99MUIZZ","Abefe"],["Cogitoegosum","CallMeDflash29"],["Psamy","Denis"],["Haram baller","Legendaryguy"],["Davisco","Bamidele22"]],
+};
+const STAGE2_MATCHDAYS = [1,2,3,4];
+
+const KO_QF = [
+  ["Psamy","Cogitoegosum"],
+  ["99MUIZZ","Denis"],
+  ["Legendaryguy","Tiki pro"],
+  ["Abefe","Bamidele22"]
+];
+// SF1 = winner(QF0) vs winner(QF3), SF2 = winner(QF1) vs winner(QF2)
+const KO_SF_FEEDS = [[0,3],[1,2]];
+
+const RESTORE_DATA = {
+  "1-0":{h:5,a:1},"1-1":{h:0,a:2},"1-2":{h:6,a:0},"1-3":{h:0,a:5},"1-4":{h:1,a:1},"1-5":{h:1,a:1},"1-6":{h:2,a:3},"1-7":{h:0,a:2},"1-8":{h:2,a:0},"1-9":{h:0,a:2},
+  "2-0":{h:1,a:1},"2-1":{h:1,a:1},"2-2":{h:3,a:0},"2-3":{h:3,a:2},"2-4":{h:0,a:0},"2-5":{h:4,a:1},"2-6":{h:1,a:1},"2-7":{h:1,a:0},"2-8":{h:3,a:4},"2-9":{h:1,a:0},
+  "3-0":{h:1,a:1},"3-1":{h:1,a:2},"3-2":{h:0,a:0},"3-3":{h:1,a:3},"3-4":{h:1,a:1},"3-5":{h:7,a:1},"3-6":{h:1,a:1},"3-7":{h:2,a:1},"3-8":{h:1,a:1},"3-9":{h:0,a:3},
+  "4-0":{h:2,a:1},"4-1":{h:3,a:3},"4-2":{h:3,a:1},"4-3":{h:0,a:2},"4-4":{h:2,a:2},"4-5":{h:2,a:0},"4-6":{h:3,a:0},"4-7":{h:0,a:1},"4-8":{h:1,a:1},"4-9":{h:3,a:1},
+  "5-0":{h:1,a:1},"5-1":{h:3,a:2},"5-2":{h:4,a:1},"5-3":{h:3,a:2},"5-4":{h:0,a:0},"5-5":{h:4,a:1},"5-6":{h:0,a:0},"5-7":{h:1,a:2},"5-8":{h:2,a:6},"5-9":{h:0,a:7},
+  "6-0":{h:3,a:2},"6-1":{h:4,a:2},"6-2":{h:1,a:2},"6-3":{h:3,a:3},"6-4":{h:0,a:3},"6-5":{h:1,a:3},"6-9":{h:0,a:2},
+  "7-1":{h:7,a:0},"7-6":{h:0,a:5}
+};
+const PALETTE = ["#C8FF4D","#4DE8FF","#FF6B4D","#FFD24D","#B388FF","#4DFFB0","#FF4D9E","#7AA6FF"];
+const STORAGE_KEY = "league-scores";
+const TOTAL_FIXTURES = MATCHDAYS.length * 10;
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDYHs66HhvOn84FTVIe9Qf0GYRtlUlzoR0",
+  authDomain: "tournament-3494e.firebaseapp.com",
+  databaseURL: "https://tournament-3494e-default-rtdb.firebaseio.com",
+  projectId: "tournament-3494e",
+  storageBucket: "tournament-3494e.firebasestorage.app",
+  messagingSenderId: "1066711890492",
+  appId: "1:1066711890492:web:46c586c6a171b904bd2139",
+  measurementId: "G-68K4HNFY7R"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const scoresRef = db.ref("scores");
+
+let scores = {};
+let currentView = "standings";
+let currentMd = 1;
+let currentS2Md = 1;
+let saveTimer = null;
+const EDIT_PIN = "Abefe#2026!";
+let editUnlocked = false;
+
+function hashColor(name){
+  let h = 0;
+  for (let i=0;i<name.length;i++) h = (h*31 + name.charCodeAt(i)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+function initials(name){
+  if (name.includes(" ")) {
+    const parts = name.split(" ").filter(Boolean);
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return name.slice(0,2).toUpperCase();
+}
+function escapeHtml(s){
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+// ---------- Storage ----------
+let suppressNextListener = false;
+
+async function loadScores(){
+  try {
+    const snap = await scoresRef.once("value");
+    scores = snap.val() || {};
+  } catch (e) {
+    scores = {};
+  }
+}
+
+function listenForChanges(){
+  scoresRef.on("value", (snap) => {
+    if (suppressNextListener) { suppressNextListener = false; return; }
+    scores = snap.val() || {};
+    renderProgress();
+    if (currentView === "standings") renderStandings();
+    else if (currentView === "fixtures") renderFixtures();
+    else if (currentView === "playoffs") renderPlayoffs();
+    else if (currentView === "stage2") renderStage2();
+    else if (currentView === "knockouts") renderKnockouts();
+  });
+}
+
+function persist(){
+  document.getElementById("saveLabel").textContent = "Saving…";
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => doSave(), 150);
+}
+
+async function doSave(){
+  try {
+    suppressNextListener = true;
+    await scoresRef.set(scores);
+    document.getElementById("saveLabel").textContent = "Saved ✓ — live for everyone";
+    setTimeout(() => {
+      document.getElementById("saveLabel").textContent = "Scores sync live to everyone viewing this site";
+    }, 1500);
+  } catch (e) {
+    document.getElementById("saveLabel").textContent = "Couldn't save — check your internet connection";
+  }
+}
+
+function setScore(mdNum, idx, side, val){
+  const key = `${mdNum}-${idx}`;
+  const cur = scores[key] || {};
+  const num = val === "" ? undefined : Math.max(0, parseInt(val, 10) || 0);
+  const next = { ...cur, [side]: num };
+  if (next.h === undefined && next.a === undefined) delete scores[key];
+  else scores[key] = next;
+  persist();
+  renderProgress();
+  if (currentView === "standings") renderStandings();
+}
+
+function setPlayoffScore(tieIdx, leg, side, val){
+  const key = `po-${tieIdx}-${leg}`;
+  const cur = scores[key] || {};
+  const num = val === "" ? undefined : Math.max(0, parseInt(val, 10) || 0);
+  const next = { ...cur, [side]: num };
+  if (next.h === undefined && next.a === undefined) delete scores[key];
+  else scores[key] = next;
+  persist();
+  if (currentView === "playoffs") renderPlayoffs();
+}
+
+function setKoScore(round, tieIdx, leg, side, val){
+  const key = `ko-${round}-${tieIdx}-${leg}`;
+  const cur = scores[key] || {};
+  const num = val === "" ? undefined : Math.max(0, parseInt(val, 10) || 0);
+  const next = { ...cur, [side]: num };
+  if (next.h === undefined && next.a === undefined) delete scores[key];
+  else scores[key] = next;
+  persist();
+  if (currentView === "knockouts") renderKnockouts();
+}
+
+// Returns { winner: teamName|null, aAgg, bAgg, tied: bool } for a two-legged tie
+function tieResult(round, tieIdx, teamA, teamB){
+  if (!teamA || !teamB) return { winner: null, aAgg: 0, bAgg: 0, tied: false, played: false };
+  const leg1 = scores[`ko-${round}-${tieIdx}-0`] || {};
+  const leg2 = scores[`ko-${round}-${tieIdx}-1`] || {};
+  const played = leg1.h !== undefined && leg1.a !== undefined && leg2.h !== undefined && leg2.a !== undefined;
+  const aAgg = (leg1.h ?? 0) + (leg2.a ?? 0);
+  const bAgg = (leg1.a ?? 0) + (leg2.h ?? 0);
+  let winner = null;
+  if (played) {
+    if (aAgg > bAgg) winner = teamA;
+    else if (bAgg > aAgg) winner = teamB;
+  }
+  return { winner, aAgg, bAgg, tied: played && aAgg === bAgg, played };
+}
+
+function setStage2Score(mdNum, idx, side, val){
+  const key = `s2-${mdNum}-${idx}`;
+  const cur = scores[key] || {};
+  const num = val === "" ? undefined : Math.max(0, parseInt(val, 10) || 0);
+  const next = { ...cur, [side]: num };
+  if (next.h === undefined && next.a === undefined) delete scores[key];
+  else scores[key] = next;
+  persist();
+  if (currentView === "stage2") renderStage2();
+}
+
+function computeStage2Standings(){
+  const table = {};
+  STAGE2_TEAMS.forEach(t => { table[t] = { team:t, p:0,w:0,d:0,l:0,gf:0,ga:0,form:[] }; });
+  STAGE2_MATCHDAYS.forEach(mdNum => {
+    STAGE2_FIXTURES[mdNum].forEach(([home, away], idx) => {
+      const s = scores[`s2-${mdNum}-${idx}`];
+      if (!s || s.h === undefined || s.a === undefined) return;
+      const H = table[home], A = table[away];
+      H.p++; A.p++;
+      H.gf += s.h; H.ga += s.a;
+      A.gf += s.a; A.ga += s.h;
+      if (s.h > s.a) { H.w++; A.l++; H.form.push("W"); A.form.push("L"); }
+      else if (s.h < s.a) { A.w++; H.l++; A.form.push("W"); H.form.push("L"); }
+      else { H.d++; A.d++; H.form.push("D"); A.form.push("D"); }
+    });
+  });
+  const rows = Object.values(table).map(r => ({ ...r, gd: r.gf - r.ga, pts: r.w*3 + r.d }));
+  rows.sort((a,b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.localeCompare(b.team));
+  return rows;
+}
+
+// ---------- Standings computation ----------
+function computeStandings(){
+  const table = {};
+  TEAMS.forEach(t => { table[t] = { team:t, p:0,w:0,d:0,l:0,gf:0,ga:0,form:[] }; });
+  MATCHDAYS.forEach(mdNum => {
+    FIXTURES[mdNum].forEach(([home, away], idx) => {
+      const s = scores[`${mdNum}-${idx}`];
+      if (!s || s.h === undefined || s.a === undefined) return;
+      const H = table[home], A = table[away];
+      H.p++; A.p++;
+      H.gf += s.h; H.ga += s.a;
+      A.gf += s.a; A.ga += s.h;
+      if (s.h > s.a) { H.w++; A.l++; H.form.push("W"); A.form.push("L"); }
+      else if (s.h < s.a) { A.w++; H.l++; A.form.push("W"); H.form.push("L"); }
+      else { H.d++; A.d++; H.form.push("D"); A.form.push("D"); }
+    });
+  });
+  const rows = Object.values(table).map(r => ({ ...r, gd: r.gf - r.ga, pts: r.w*3 + r.d }));
+  rows.sort((a,b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.localeCompare(b.team));
+  return rows;
+}
+
+// ---------- Rendering ----------
+function renderProgress(){
+  const played = Object.keys(scores).length;
+  document.getElementById("progressBar").style.width = `${(played/TOTAL_FIXTURES)*100}%`;
+  document.getElementById("progressLabel").textContent = `${played}/${TOTAL_FIXTURES} played`;
+}
+
+function renderStandings(){
+  const rows = computeStandings();
+  const el = document.getElementById("standingsView");
+  let html = `<div style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:10px; padding:0 2px;">
+    <span style="font-size:11px; color:#9CA3AF; display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; border-radius:2px; background:#4DFFB0; display:inline-block;"></span>1–8 Qualify</span>
+    <span style="font-size:11px; color:#9CA3AF; display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; border-radius:2px; background:#FFD24D; display:inline-block;"></span>9–16 Playoffs</span>
+    <span style="font-size:11px; color:#9CA3AF; display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; border-radius:2px; background:#FF6B4D; display:inline-block;"></span>17–20 Eliminated</span>
+  </div>`;
+  html += `<div style="background:#131826; border-radius:14px; overflow:hidden; border:1px solid #1E2433;">`;
+  html += `<div style="display:grid; grid-template-columns:28px 1fr 26px 26px 26px 26px 34px 36px; gap:4px; padding:10px 14px; font-size:10px; color:#6B7280; font-weight:700; letter-spacing:0.06em; border-bottom:1px solid #1E2433;">
+    <span>#</span><span>TEAM</span><span style="text-align:center;">P</span><span style="text-align:center;">W</span><span style="text-align:center;">D</span><span style="text-align:center;">L</span><span style="text-align:center;">GD</span><span style="text-align:center;">PTS</span>
+  </div>`;
+  rows.forEach((r, i) => {
+    const pos = i + 1;
+    let borderColor = "transparent";
+    let bg = "transparent";
+    let posColor = "#6B7280";
+    if (pos <= 8) { borderColor = "#4DFFB0"; posColor = "#4DFFB0"; if (pos === 1) bg = "rgba(77,255,176,0.05)"; }
+    else if (pos <= 16) { borderColor = "#FFD24D"; posColor = "#FFD24D"; }
+    else { borderColor = "#FF6B4D"; posColor = "#FF6B4D"; }
+
+    const formDots = r.form.slice(-5).map(f => {
+      const c = f==="W" ? "#4DFFB0" : f==="D" ? "#6B7280" : "#FF6B4D";
+      return `<span style="width:6px; height:6px; border-radius:50%; background:${c}; display:inline-block;"></span>`;
+    }).join("");
+    html += `<div style="display:grid; grid-template-columns:28px 1fr 26px 26px 26px 26px 34px 36px; gap:4px; padding:10px 14px; align-items:center;
+        border-bottom:${i < rows.length-1 ? "1px solid #1A2030" : "none"};
+        border-left:3px solid ${borderColor};
+        background:${bg};">
+      <span class="display" style="font-size:17px; color:${posColor}; font-weight:600;">${pos}</span>
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <span style="font-size:14px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(r.team)}</span>
+        <div style="display:flex; gap:2px; margin-left:auto; flex-shrink:0;">${formDots}</div>
+      </div>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.p}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.w}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.d}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.l}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.gd>0?`+${r.gd}`:r.gd}</span>
+      <span class="display" style="text-align:center; font-size:17px; font-weight:700; color:#E8ECF1;">${r.pts}</span>
+    </div>`;
+  });
+  html += `</div>`;
+  el.innerHTML = html;
+}
+
+function teamLabelHtml(name, align){
+  const avatar = `<div style="width:22px; height:22px; border-radius:50%; flex-shrink:0; background:${hashColor(name)}; color:#0B0E14; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:800;">${initials(name)}</div>`;
+  const label = `<span style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(name)}</span>`;
+  if (align === "right") {
+    return `<div style="display:flex; align-items:center; gap:8px; justify-content:flex-end; min-width:0;">${label}${avatar}</div>`;
+  }
+  return `<div style="display:flex; align-items:center; gap:8px; justify-content:flex-start; min-width:0;">${avatar}${label}</div>`;
+}
+
+function renderFixtures(){
+  const el = document.getElementById("fixturesView");
+  let mdTabs = `<div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:14px; margin-bottom:6px;">`;
+  MATCHDAYS.forEach(n => {
+    const active = n === currentMd;
+    mdTabs += `<button class="mdTab" data-md="${n}" style="flex-shrink:0; padding:8px 16px; border-radius:8px; border:${active ? "1px solid #C8FF4D" : "1px solid #1E2433"};
+      background:${active ? "rgba(200,255,77,0.1)" : "#131826"}; color:${active ? "#C8FF4D" : "#9CA3AF"};
+      font-weight:700; font-size:12.5px; cursor:pointer;">MD${n}</button>`;
+  });
+  mdTabs += `</div>`;
+
+  let list = `<div class="display" style="font-size:13px; color:#6B7280; letter-spacing:0.08em; font-weight:600; margin-bottom:10px;">MATCHDAY ${currentMd} · 10 FIXTURES</div>`;
+  list += `<div style="display:flex; flex-direction:column; gap:8px;">`;
+  FIXTURES[currentMd].forEach(([home, away], idx) => {
+    const s = scores[`${currentMd}-${idx}`] || {};
+    const hVal = s.h === undefined ? "" : s.h;
+    const aVal = s.a === undefined ? "" : s.a;
+    const dis = editUnlocked ? "" : "disabled";
+    const bg = editUnlocked ? "#0B0E14" : "#0E1219";
+    const cursor = editUnlocked ? "text" : "not-allowed";
+    list += `<div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; background:#131826; border:1px solid #1E2433; border-radius:10px; padding:12px 14px;">
+      ${teamLabelHtml(home, "left")}
+      <div style="display:flex; align-items:center; gap:6px;">
+        <input class="scoreInput score-h" data-md="${currentMd}" data-idx="${idx}" type="number" min="0" value="${hVal}" placeholder="–" ${dis}
+          style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+        <span style="color:#4B5563; font-size:12px; font-weight:700;">–</span>
+        <input class="scoreInput score-a" data-md="${currentMd}" data-idx="${idx}" type="number" min="0" value="${aVal}" placeholder="–" ${dis}
+          style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+      </div>
+      ${teamLabelHtml(away, "right")}
+    </div>`;
+  });
+  list += `</div>`;
+
+  el.innerHTML = mdTabs + list;
+
+  el.querySelectorAll(".mdTab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentMd = parseInt(btn.dataset.md, 10);
+      renderFixtures();
+    });
+  });
+  el.querySelectorAll(".score-h").forEach(inp => {
+    inp.addEventListener("input", () => setScore(parseInt(inp.dataset.md,10), parseInt(inp.dataset.idx,10), "h", inp.value));
+  });
+  el.querySelectorAll(".score-a").forEach(inp => {
+    inp.addEventListener("input", () => setScore(parseInt(inp.dataset.md,10), parseInt(inp.dataset.idx,10), "a", inp.value));
+  });
+}
+
+function renderPlayoffs(){
+  const el = document.getElementById("playoffsView");
+  const dis = editUnlocked ? "" : "disabled";
+  const bg = editUnlocked ? "#0B0E14" : "#0E1219";
+  const cursor = editUnlocked ? "text" : "not-allowed";
+
+  let html = `<div style="margin-bottom:14px;">
+    <div class="display" style="font-size:16px; font-weight:700; color:#FFD24D; letter-spacing:0.04em;">🥊 PLAYOFF TIES</div>
+    <div style="font-size:11.5px; color:#6B7280; margin-top:2px;">Two-legged ties. Winner on aggregate joins the top 8 in Stage 2.</div>
+  </div>`;
+
+  PLAYOFF_TIES.forEach(([teamA, teamB], tieIdx) => {
+    const leg1 = scores[`po-${tieIdx}-0`] || {}; // A home vs B away
+    const leg2 = scores[`po-${tieIdx}-1`] || {}; // B home vs A away
+
+    const aAgg = (leg1.h ?? 0) + (leg2.a ?? 0);
+    const bAgg = (leg1.a ?? 0) + (leg2.h ?? 0);
+    const bothLegsPlayed = leg1.h !== undefined && leg1.a !== undefined && leg2.h !== undefined && leg2.a !== undefined;
+    let winnerLine = "";
+    if (bothLegsPlayed) {
+      if (aAgg > bAgg) winnerLine = `<div style="font-size:12px; color:#4DFFB0; font-weight:700; margin-top:8px;">✅ ${escapeHtml(teamA)} qualifies (${aAgg}–${bAgg} agg)</div>`;
+      else if (bAgg > aAgg) winnerLine = `<div style="font-size:12px; color:#4DFFB0; font-weight:700; margin-top:8px;">✅ ${escapeHtml(teamB)} qualifies (${bAgg}–${aAgg} agg)</div>`;
+      else winnerLine = `<div style="font-size:12px; color:#FFD24D; font-weight:700; margin-top:8px;">⚖️ Tied on aggregate (${aAgg}–${bAgg}) — needs a decider</div>`;
+    }
+
+    const legRow = (home, away, leg, s) => `
+      <div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; padding:10px 0;">
+        ${teamLabelHtml(home, "left")}
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input class="scoreInput po-h" data-tie="${tieIdx}" data-leg="${leg}" type="number" min="0" value="${s.h === undefined ? "" : s.h}" placeholder="–" ${dis}
+            style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+          <span style="color:#4B5563; font-size:12px; font-weight:700;">–</span>
+          <input class="scoreInput po-a" data-tie="${tieIdx}" data-leg="${leg}" type="number" min="0" value="${s.a === undefined ? "" : s.a}" placeholder="–" ${dis}
+            style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+        </div>
+        ${teamLabelHtml(away, "right")}
+      </div>`;
+
+    html += `<div style="background:#131826; border:1px solid #1E2433; border-radius:12px; padding:14px; margin-bottom:12px;">
+      <div style="font-size:11px; color:#6B7280; font-weight:700; letter-spacing:0.05em; margin-bottom:2px;">TIE ${tieIdx + 1}</div>
+      <div style="display:flex; flex-direction:column; divide-y:1px;">
+        ${legRow(teamA, teamB, 0, leg1)}
+        <div style="height:1px; background:#1A2030;"></div>
+        ${legRow(teamB, teamA, 1, leg2)}
+      </div>
+      ${winnerLine}
+    </div>`;
+  });
+
+  el.innerHTML = html;
+
+  el.querySelectorAll(".po-h").forEach(inp => {
+    inp.addEventListener("input", () => setPlayoffScore(parseInt(inp.dataset.tie,10), parseInt(inp.dataset.leg,10), "h", inp.value));
+  });
+  el.querySelectorAll(".po-a").forEach(inp => {
+    inp.addEventListener("input", () => setPlayoffScore(parseInt(inp.dataset.tie,10), parseInt(inp.dataset.leg,10), "a", inp.value));
+  });
+}
+
+function renderKnockouts(){
+  const el = document.getElementById("knockoutsView");
+  const dis = editUnlocked ? "" : "disabled";
+  const bg = editUnlocked ? "#0B0E14" : "#0E1219";
+  const cursor = editUnlocked ? "text" : "not-allowed";
+
+  const placeholderLabel = (text) => `
+    <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+      <span style="font-size:12.5px; font-weight:600; color:#4B5563; font-style:italic; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(text)}</span>
+    </div>`;
+
+  const tieCard = (round, tieIdx, teamA, teamB, label, resolved) => {
+    const result = resolved ? tieResult(round, tieIdx, teamA, teamB) : { winner: null, played: false };
+    const legDisabled = (!teamA || !teamB) ? true : !editUnlocked;
+    const rowDis = legDisabled ? "disabled" : "";
+    const rowBg = legDisabled && (!teamA || !teamB) ? "#0E1219" : bg;
+    const rowCursor = legDisabled ? "not-allowed" : cursor;
+
+    const legRow = (home, away, leg) => {
+      const s = scores[`ko-${round}-${tieIdx}-${leg}`] || {};
+      const homeLabel = home ? teamLabelHtml(home, "left") : `<div style="flex:1;">${placeholderLabel("TBD")}</div>`;
+      const awayLabel = away ? teamLabelHtml(away, "right") : `<div style="flex:1; display:flex; justify-content:flex-end;">${placeholderLabel("TBD")}</div>`;
+      return `
+      <div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; padding:10px 0;">
+        ${homeLabel}
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input class="scoreInput ko-h" data-round="${round}" data-tie="${tieIdx}" data-leg="${leg}" type="number" min="0" value="${s.h === undefined ? "" : s.h}" placeholder="–" ${rowDis}
+            style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${rowBg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${rowCursor};">
+          <span style="color:#4B5563; font-size:12px; font-weight:700;">–</span>
+          <input class="scoreInput ko-a" data-round="${round}" data-tie="${tieIdx}" data-leg="${leg}" type="number" min="0" value="${s.a === undefined ? "" : s.a}" placeholder="–" ${rowDis}
+            style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${rowBg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${rowCursor};">
+        </div>
+        ${awayLabel}
+      </div>`;
+    };
+
+    let winnerLine = "";
+    if (teamA && teamB && result.played) {
+      if (result.tied) winnerLine = `<div style="font-size:12px; color:#FFD24D; font-weight:700; margin-top:8px;">⚖️ Tied on aggregate (${result.aAgg}–${result.bAgg}) — needs a decider</div>`;
+      else winnerLine = `<div style="font-size:12px; color:#4DFFB0; font-weight:700; margin-top:8px;">✅ ${escapeHtml(result.winner)} advances (${result.aAgg}–${result.bAgg} agg)</div>`;
+    } else if (!teamA || !teamB) {
+      winnerLine = `<div style="font-size:11.5px; color:#4B5563; margin-top:8px;">Waiting on earlier round to finish</div>`;
+    }
+
+    return `<div style="background:#131826; border:1px solid #1E2433; border-radius:12px; padding:14px; margin-bottom:12px;">
+      <div style="font-size:11px; color:#6B7280; font-weight:700; letter-spacing:0.05em; margin-bottom:2px;">${label}</div>
+      <div style="display:flex; flex-direction:column;">
+        ${legRow(teamA, teamB, 0)}
+        <div style="height:1px; background:#1A2030;"></div>
+        ${legRow(teamB, teamA, 1)}
+      </div>
+      ${winnerLine}
+    </div>`;
+  };
+
+  // Resolve QF winners
+  const qfWinners = KO_QF.map((pair, i) => tieResult("qf", i, pair[0], pair[1]).winner);
+
+  // Resolve SF matchups based on QF winners
+  const sfPairs = KO_SF_FEEDS.map(([i, j]) => [qfWinners[i], qfWinners[j]]);
+  const sfWinners = sfPairs.map((pair, i) => tieResult("sf", i, pair[0], pair[1]).winner);
+
+  let html = `<div style="margin-bottom:14px;">
+    <div class="display" style="font-size:16px; font-weight:700; color:#FFD24D; letter-spacing:0.04em;">🏆 KNOCKOUT BRACKET</div>
+    <div style="font-size:11.5px; color:#6B7280; margin-top:2px;">Two-legged ties throughout. Aggregate score decides who advances.</div>
+  </div>`;
+
+  html += `<div class="display" style="font-size:14px; font-weight:700; color:#9CA3AF; letter-spacing:0.06em; margin-bottom:8px;">QUARTERFINALS</div>`;
+  KO_QF.forEach((pair, i) => {
+    html += tieCard("qf", i, pair[0], pair[1], `QF${i + 1}`, true);
+  });
+
+  html += `<div class="display" style="font-size:14px; font-weight:700; color:#9CA3AF; letter-spacing:0.06em; margin:18px 0 8px;">SEMIFINALS</div>`;
+  sfPairs.forEach((pair, i) => {
+    html += tieCard("sf", i, pair[0], pair[1], `SF${i + 1}`, true);
+  });
+
+  html += `<div class="display" style="font-size:14px; font-weight:700; color:#9CA3AF; letter-spacing:0.06em; margin:18px 0 8px;">FINAL</div>`;
+  html += tieCard("f", 0, sfWinners[0], sfWinners[1], `FINAL`, true);
+
+  el.innerHTML = html;
+
+  el.querySelectorAll(".ko-h").forEach(inp => {
+    inp.addEventListener("input", () => setKoScore(inp.dataset.round, parseInt(inp.dataset.tie,10), parseInt(inp.dataset.leg,10), "h", inp.value));
+  });
+  el.querySelectorAll(".ko-a").forEach(inp => {
+    inp.addEventListener("input", () => setKoScore(inp.dataset.round, parseInt(inp.dataset.tie,10), parseInt(inp.dataset.leg,10), "a", inp.value));
+  });
+}
+
+function renderStage2(){
+  const el = document.getElementById("stage2View");
+  const rows = computeStage2Standings();
+  const dis = editUnlocked ? "" : "disabled";
+  const bg = editUnlocked ? "#0B0E14" : "#0E1219";
+  const cursor = editUnlocked ? "text" : "not-allowed";
+
+  // Mini standings
+  let standingsHtml = `<div style="margin-bottom:10px;">
+    <span style="font-size:11px; color:#9CA3AF; display:inline-flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; border-radius:2px; background:#4DFFB0; display:inline-block;"></span>Top 8 advance to Quarterfinals</span>
+  </div>`;
+  standingsHtml += `<div style="background:#131826; border-radius:14px; overflow:hidden; border:1px solid #1E2433; margin-bottom:24px;">`;
+  standingsHtml += `<div style="display:grid; grid-template-columns:28px 1fr 26px 26px 26px 26px 34px 36px; gap:4px; padding:10px 14px; font-size:10px; color:#6B7280; font-weight:700; letter-spacing:0.06em; border-bottom:1px solid #1E2433;">
+    <span>#</span><span>TEAM</span><span style="text-align:center;">P</span><span style="text-align:center;">W</span><span style="text-align:center;">D</span><span style="text-align:center;">L</span><span style="text-align:center;">GD</span><span style="text-align:center;">PTS</span>
+  </div>`;
+  rows.forEach((r, i) => {
+    const pos = i + 1;
+    const borderColor = pos <= 8 ? "#4DFFB0" : "transparent";
+    const posColor = pos <= 8 ? "#4DFFB0" : "#6B7280";
+    const formDots = r.form.slice(-4).map(f => {
+      const c = f==="W" ? "#4DFFB0" : f==="D" ? "#6B7280" : "#FF6B4D";
+      return `<span style="width:6px; height:6px; border-radius:50%; background:${c}; display:inline-block;"></span>`;
+    }).join("");
+    standingsHtml += `<div style="display:grid; grid-template-columns:28px 1fr 26px 26px 26px 26px 34px 36px; gap:4px; padding:10px 14px; align-items:center;
+        border-bottom:${i < rows.length-1 ? "1px solid #1A2030" : "none"};
+        border-left:3px solid ${borderColor};">
+      <span class="display" style="font-size:17px; color:${posColor}; font-weight:600;">${pos}</span>
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <span style="font-size:13.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(r.team)}</span>
+        <div style="display:flex; gap:2px; margin-left:auto; flex-shrink:0;">${formDots}</div>
+      </div>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.p}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.w}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.d}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.l}</span>
+      <span style="text-align:center; font-size:12.5px; color:#9CA3AF;">${r.gd>0?`+${r.gd}`:r.gd}</span>
+      <span class="display" style="text-align:center; font-size:17px; font-weight:700; color:#E8ECF1;">${r.pts}</span>
+    </div>`;
+  });
+  standingsHtml += `</div>`;
+
+  // Matchday tabs
+  let mdTabs = `<div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:14px; margin-bottom:6px;">`;
+  STAGE2_MATCHDAYS.forEach(n => {
+    const active = n === currentS2Md;
+    mdTabs += `<button class="s2mdTab" data-md="${n}" style="flex-shrink:0; padding:8px 16px; border-radius:8px; border:${active ? "1px solid #C8FF4D" : "1px solid #1E2433"};
+      background:${active ? "rgba(200,255,77,0.1)" : "#131826"}; color:${active ? "#C8FF4D" : "#9CA3AF"};
+      font-weight:700; font-size:12.5px; cursor:pointer;">MD${n}</button>`;
+  });
+  mdTabs += `</div>`;
+
+  let list = `<div class="display" style="font-size:13px; color:#6B7280; letter-spacing:0.08em; font-weight:600; margin-bottom:10px;">STAGE 2 · MATCHDAY ${currentS2Md} · 6 FIXTURES</div>`;
+  list += `<div style="display:flex; flex-direction:column; gap:8px;">`;
+  STAGE2_FIXTURES[currentS2Md].forEach(([home, away], idx) => {
+    const s = scores[`s2-${currentS2Md}-${idx}`] || {};
+    const hVal = s.h === undefined ? "" : s.h;
+    const aVal = s.a === undefined ? "" : s.a;
+    list += `<div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; background:#131826; border:1px solid #1E2433; border-radius:10px; padding:12px 14px;">
+      ${teamLabelHtml(home, "left")}
+      <div style="display:flex; align-items:center; gap:6px;">
+        <input class="scoreInput s2-h" data-md="${currentS2Md}" data-idx="${idx}" type="number" min="0" value="${hVal}" placeholder="–" ${dis}
+          style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+        <span style="color:#4B5563; font-size:12px; font-weight:700;">–</span>
+        <input class="scoreInput s2-a" data-md="${currentS2Md}" data-idx="${idx}" type="number" min="0" value="${aVal}" placeholder="–" ${dis}
+          style="width:38px; height:34px; text-align:center; border-radius:7px; border:1px solid #2A3142; background:${bg}; color:#E8ECF1; font-size:14px; font-weight:700; cursor:${cursor};">
+      </div>
+      ${teamLabelHtml(away, "right")}
+    </div>`;
+  });
+  list += `</div>`;
+
+  el.innerHTML = standingsHtml + mdTabs + list;
+
+  el.querySelectorAll(".s2mdTab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentS2Md = parseInt(btn.dataset.md, 10);
+      renderStage2();
+    });
+  });
+  el.querySelectorAll(".s2-h").forEach(inp => {
+    inp.addEventListener("input", () => setStage2Score(parseInt(inp.dataset.md,10), parseInt(inp.dataset.idx,10), "h", inp.value));
+  });
+  el.querySelectorAll(".s2-a").forEach(inp => {
+    inp.addEventListener("input", () => setStage2Score(parseInt(inp.dataset.md,10), parseInt(inp.dataset.idx,10), "a", inp.value));
+  });
+}
+
+
+function setView(view){
+  currentView = view;
+  document.getElementById("standingsView").style.display = view === "standings" ? "block" : "none";
+  document.getElementById("fixturesView").style.display = view === "fixtures" ? "block" : "none";
+  document.getElementById("playoffsView").style.display = view === "playoffs" ? "block" : "none";
+  document.getElementById("stage2View").style.display = view === "stage2" ? "block" : "none";
+  document.getElementById("knockoutsView").style.display = view === "knockouts" ? "block" : "none";
+  document.getElementById("lockBar").style.display = "flex";
+
+  const tabs = { standings: "tabStandings", fixtures: "tabFixtures", playoffs: "tabPlayoffs", stage2: "tabStage2", knockouts: "tabKnockouts" };
+  Object.entries(tabs).forEach(([key, id]) => {
+    const btn = document.getElementById(id);
+    const active = key === view;
+    btn.style.background = active ? "#C8FF4D" : "transparent";
+    btn.style.color = active ? "#0B0E14" : "#9CA3AF";
+  });
+
+  if (view === "standings") renderStandings();
+  else if (view === "fixtures") renderFixtures();
+  else if (view === "playoffs") renderPlayoffs();
+  else if (view === "stage2") renderStage2();
+  else if (view === "knockouts") renderKnockouts();
+}
+
+document.getElementById("tabStandings").addEventListener("click", () => setView("standings"));
+document.getElementById("tabFixtures").addEventListener("click", () => setView("fixtures"));
+document.getElementById("tabPlayoffs").addEventListener("click", () => setView("playoffs"));
+document.getElementById("tabStage2").addEventListener("click", () => setView("stage2"));
+document.getElementById("tabKnockouts").addEventListener("click", () => setView("knockouts"));
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  if (!editUnlocked) { openPinModal(); return; }
+  document.getElementById("confirmModal").style.display = "flex";
+});
+document.getElementById("confirmCancel").addEventListener("click", () => {
+  document.getElementById("confirmModal").style.display = "none";
+});
+document.getElementById("confirmYes").addEventListener("click", () => {
+  document.getElementById("confirmModal").style.display = "none";
+  scores = {};
+  persist();
+  renderProgress();
+  setView(currentView);
+});
+
+document.getElementById("restoreBtn").addEventListener("click", () => {
+  if (!editUnlocked) { openPinModal(); return; }
+  document.getElementById("restoreModal").style.display = "flex";
+});
+document.getElementById("restoreCancel").addEventListener("click", () => {
+  document.getElementById("restoreModal").style.display = "none";
+});
+document.getElementById("restoreYes").addEventListener("click", () => {
+  document.getElementById("restoreModal").style.display = "none";
+  Object.entries(RESTORE_DATA).forEach(([key, val]) => {
+    if (!scores[key]) scores[key] = val;
+  });
+  persist();
+  renderProgress();
+  setView(currentView);
+});
+
+function renderLockUI(){
+  const btn = document.getElementById("lockBtn");
+  const label = document.getElementById("lockLabel");
+  document.getElementById("resetBtn").style.display = editUnlocked ? "inline" : "none";
+  document.getElementById("restoreBtn").style.display = editUnlocked ? "inline" : "none";
+  if (editUnlocked) {
+    btn.innerHTML = `🔓 <span id="lockLabel">Editing unlocked — tap to lock</span>`;
+    btn.style.borderColor = "#C8FF4D";
+    btn.style.color = "#C8FF4D";
+  } else {
+    btn.innerHTML = `🔒 <span id="lockLabel">View only — tap to unlock editing</span>`;
+    btn.style.borderColor = "#1E2433";
+    btn.style.color = "#9CA3AF";
+  }
+}
+
+function openPinModal(){
+  document.getElementById("pinError").textContent = "";
+  document.getElementById("pinInput").value = "";
+  document.getElementById("pinModal").style.display = "flex";
+  setTimeout(() => document.getElementById("pinInput").focus(), 50);
+}
+function closePinModal(){
+  document.getElementById("pinModal").style.display = "none";
+}
+function tryUnlock(){
+  const entered = document.getElementById("pinInput").value;
+  if (entered === EDIT_PIN) {
+    editUnlocked = true;
+    closePinModal();
+    renderLockUI();
+    if (currentView === "fixtures") renderFixtures();
+    else if (currentView === "playoffs") renderPlayoffs();
+    else if (currentView === "stage2") renderStage2();
+    else if (currentView === "knockouts") renderKnockouts();
+  } else {
+    document.getElementById("pinError").textContent = "Wrong password, try again.";
+    document.getElementById("pinInput").value = "";
+    document.getElementById("pinInput").focus();
+  }
+}
+
+document.getElementById("lockBtn").addEventListener("click", () => {
+  if (editUnlocked) {
+    editUnlocked = false;
+    renderLockUI();
+    if (currentView === "fixtures") renderFixtures();
+    else if (currentView === "playoffs") renderPlayoffs();
+    else if (currentView === "stage2") renderStage2();
+    else if (currentView === "knockouts") renderKnockouts();
+    return;
+  }
+  openPinModal();
+});
+document.getElementById("pinCancel").addEventListener("click", closePinModal);
+document.getElementById("pinSubmit").addEventListener("click", tryUnlock);
+document.getElementById("pinInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") tryUnlock();
+});
+
+// ---------- Init ----------
+(async function init(){
+  await loadScores();
+  listenForChanges();
+  renderProgress();
+  renderLockUI();
+  setView("standings");
+})();
+</script>
+</body>
+</html>
